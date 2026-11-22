@@ -1,19 +1,31 @@
 <x-layouts.app title="Data Obat">
 
-    {{-- Header --}}
     <div class="flex items-center justify-between mb-6">
-        <h2 class="text-2xl font-bold text-slate-800">
-            Data Obat
-        </h2>
+    <h2 class="text-2xl font-bold text-slate-800">Data Obat</h2>
 
-        <a href="{{ route('obat.create') }}" class="inline-flex items-center gap-2 px-5 py-2.5 
-                  bg-primary hover:bg-primary/90 
-                  text-white text-sm font-semibold 
-                  rounded-xl transition">
-            <i class="fas fa-plus text-xs"></i>
-            Tambah Obat
+    <div class="flex items-center gap-2">
+        <a href="{{ route('obat.export.excel') }}"
+            class="inline-flex items-center gap-2 px-4 py-2.5 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold rounded-xl transition">
+            <i class="fas fa-file-excel text-xs"></i> Excel
+        </a>
+        <a href="{{ route('obat.export.pdf') }}"
+            class="inline-flex items-center gap-2 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-xl transition">
+            <i class="fas fa-file-pdf text-xs"></i> PDF
+        </a>
+        <a href="{{ route('obat.create') }}"
+            class="inline-flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-xl text-sm font-semibold transition">
+            <i class="fas fa-plus text-sm"></i> Tambah Obat
         </a>
     </div>
+</div>
+
+    {{-- Notifikasi --}}
+    @if (session('message'))
+    <div class="alert alert-{{ session('type') ?? 'success' }} mb-4 rounded-xl shadow-sm" role="alert">
+        <i class="fas fa-{{ session('type') == 'danger' ? 'circle-xmark' : 'circle-check' }}"></i>
+        <span>{{ session('message') }}</span>
+    </div>
+    @endif
 
     {{-- Card --}}
     <div class="card bg-base-100 shadow-md rounded-2 border">
@@ -28,6 +40,7 @@
                             <th class="px-6 py-4">Nama Obat</th>
                             <th class="px-6 py-4">Kemasan</th>
                             <th class="px-6 py-4">Harga</th>
+                            <th class="px-6 py-4">Stok</th>
                             <th class="px-6 py-4 text-right">Aksi</th>
                         </tr>
                     </thead>
@@ -50,6 +63,13 @@
 
                             <td class="px-6 py-4 font-semibold text-slate-800">
                                 Rp {{ number_format($obat->harga, 0, ',', '.') }}
+                            </td>
+
+                            <td class="px-6 py-4">
+                                <span class="inline-block px-3 py-1 text-xs font-semibold rounded-full
+                                            {{ $obat->stok <= 5 ? 'bg-red-100 text-red-600' : 'bg-blue-100 text-blue-600' }}">
+                                    {{ $obat->stok }}
+                                </span>
                             </td>
 
                             <td class="px-6 py-4 text-right">

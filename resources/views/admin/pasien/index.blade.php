@@ -1,19 +1,31 @@
 <x-layouts.app title="Data Pasien">
 
-    {{-- Header --}}
     <div class="flex items-center justify-between mb-6">
-        <h2 class="text-2xl font-bold text-slate-800">
-            Data Pasien
-        </h2>
+    <h2 class="text-2xl font-bold text-slate-800">Data Pasien</h2>
 
-        <a href="{{ route('pasien.create') }}" class="inline-flex items-center gap-2 px-5 py-2.5
-                  bg-primary hover:bg-primary/90
-                  text-white text-sm font-semibold
-                  rounded-xl transition">
-            <i class="fas fa-plus text-xs"></i>
-            Tambah Pasien
+    <div class="flex items-center gap-2">
+        <a href="{{ route('pasien.export.excel') }}"
+            class="inline-flex items-center gap-2 px-4 py-2.5 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold rounded-xl transition">
+            <i class="fas fa-file-excel text-xs"></i> Excel
+        </a>
+        <a href="{{ route('pasien.export.pdf') }}"
+            class="inline-flex items-center gap-2 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-xl transition">
+            <i class="fas fa-file-pdf text-xs"></i> PDF
+        </a>
+        <a href="{{ route('pasien.create') }}"
+            class="inline-flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-xl text-sm font-semibold transition">
+            <i class="fas fa-plus text-sm"></i> Tambah Pasien
         </a>
     </div>
+</div>
+
+    {{-- Notifikasi --}}
+    @if (session('message'))
+    <div class="alert alert-{{ session('type') ?? 'success' }} mb-4 rounded-xl shadow-sm" role="alert">
+        <i class="fas fa-{{ session('type') == 'danger' ? 'circle-xmark' : 'circle-check' }}"></i>
+        <span>{{ session('message') }}</span>
+    </div>
+    @endif
 
     {{-- Card --}}
     <div class="card bg-base-100 shadow-md rounded-2 border">

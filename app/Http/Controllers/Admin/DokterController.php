@@ -7,6 +7,9 @@ use App\Models\Poli;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use App\Exports\DokterExport;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Maatwebsite\Excel\Facades\Excel;
 
 class DokterController extends Controller
 {
@@ -95,5 +98,19 @@ class DokterController extends Controller
         return redirect()->route('dokter.index')
             ->with('message', 'Data Dokter Berhasil dihapus')
             ->with('type', 'success');
+    }
+
+    public function exportExcel()
+    {
+        return Excel::download(new DokterExport, 'data-dokter.xlsx');
+    }
+
+    public function exportPdf()
+    {
+        $dokters = User::where('role', 'dokter')->with('poli')->get();
+
+        return Pdf::loadView('admin.dokter.pdf', compact('dokters'))
+            ->setPaper('a4', 'landscape')
+            ->download('data-dokter.pdf');
     }
 }
