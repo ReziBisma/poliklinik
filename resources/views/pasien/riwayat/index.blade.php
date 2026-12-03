@@ -28,7 +28,7 @@
                             <td class="px-6 py-4 text-slate-600">{{ $dokter->nama }}</td>
                             <td class="px-6 py-4 text-slate-500">
                                 {{ $item->jadwalPeriksa->hari }},
-                                {{ \Carbon\Carbon::parse($item->created_at)->format('d/m/Y') }}
+                                {{ optional($item->tanggal_jadwal)->format('d/m/Y') ?? '-' }}
                                 <div class="text-xs text-slate-400">
                                     {{ substr($item->jadwalPeriksa->jam_mulai, 0, 5) }} -
                                     {{ substr($item->jadwalPeriksa->jam_selesai, 0, 5) }}

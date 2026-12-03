@@ -18,7 +18,15 @@
                     </div>
                     @endif
 
-                    {{-- Error --}}
+                    {{-- Peringatan sudah mendaftar --}}
+                    @if (session('warning'))
+                    <div class="alert alert-warning mb-4 rounded-xl shadow-sm" role="alert">
+                        <i class="fas fa-triangle-exclamation"></i>
+                        <span>{{ session('warning') }}</span>
+                    </div>
+                    @endif
+
+                    {{-- Error validasi --}}
                     @if ($errors->any())
                     <div class="alert alert-error mb-4">
                         <ul class="list-disc pl-5">
@@ -31,7 +39,6 @@
 
                     <form action="{{ route('pasien.daftar.submit') }}" method="POST">
                         @csrf
-                        <input type="hidden" name="id_pasien" value="{{ $user->id }}">
 
                         {{-- Nomor RM --}}
                         <div class="mb-4">
@@ -40,6 +47,16 @@
                             </label>
 
                             <input type="text" value="{{ $user->no_rm }}"
+                                class="w-full border-2 rounded-lg p-2 bg-gray-100" disabled>
+                        </div>
+
+                        {{-- Tanggal Pendaftaran --}}
+                        <div class="mb-4">
+                            <label class="font-semibold block mb-1">
+                                Tanggal Pendaftaran
+                            </label>
+
+                            <input type="text" value="{{ now()->format('d/m/Y') }}"
                                 class="w-full border-2 rounded-lg p-2 bg-gray-100" disabled>
                         </div>
 
@@ -52,15 +69,14 @@
                             <select name="id_poli" id="poliSelect" class="w-full border-2 rounded-lg p-2">
                                 <option value="">-- Pilih Poli --</option>
                                 @foreach ($polis as $poli)
-                                <option value="{{ $poli->id }}">
+                                <option value="{{ $poli->id }}" @selected(old('id_poli') == $poli->id)>
                                     {{ $poli->nama_poli }}
                                 </option>
                                 @endforeach
                             </select>
-
                         </div>
 
-                        {{-- Pilih Jadwal --}}
+                        {{-- Pilih Jadwal (sudah diurutkan Senin -> Minggu) --}}
                         <div class="mb-4">
                             <label class="font-semibold block mb-1">
                                 Pilih Jadwal Periksa
@@ -71,9 +87,9 @@
 
                                 @foreach ($jadwals as $jadwal)
                                 <option value="{{ $jadwal->id }}" data-poli="{{ $jadwal->dokter->id_poli }}">
-                                    {{ $jadwal->hari }}
-                                    {{ $jadwal->jam_mulai }} - {{ $jadwal->jam_selesai }}
-                                    Dr. {{ $jadwal->dokter->nama ?? '--' }}
+                                    {{ $jadwal->hari }}, {{ $jadwal->tanggalBerikutnya()->format('d/m/Y') }}
+                                    | {{ substr($jadwal->jam_mulai, 0, 5) }} - {{ substr($jadwal->jam_selesai, 0, 5) }}
+                                    | Dr. {{ $jadwal->dokter->nama ?? '--' }}
                                 </option>
                                 @endforeach
 
@@ -85,8 +101,12 @@
                             <label class="font-semibold block mb-1">
                                 Keluhan
                             </label>
-                            <textarea name="keluhan" rows="3" class="w-full border-2 rounded-lg p-2"
-                                placeholder="Tulis keluhan anda..."></textarea>
+                            <textarea name="keluhan" rows="3" class="w-full border-2 rounded-lg p-2
+                                @error('keluhan') border-red-500 @enderror"
+                                placeholder="Tulis keluhan anda...">{{ old('keluhan') }}</textarea>
+                            @error('keluhan')
+                            <p class="text-xs text-red-500 mt-1">{{ $message }}</p>
+                            @enderror
                         </div>
 
                         <div class="flex justify-end">
@@ -104,28 +124,44 @@
 
     @push('scripts')
     <script>
-        document.addEventListener("DOMContentLoaded", function(){
+        document.addEventListener("DOMContentLoaded", function () {
+            const poliSelect   = document.getElementById("poliSelect");
+            const jadwalSelect = document.getElementById("jadwalSelect");
 
-    const poliSelect = document.getElementById("poliSelect")
-    const jadwalSelect = document.getElementById("jadwalSelect")
-    const jadwalOptions = jadwalSelect.querySelectorAll("option")
+            // Simpan semua opsi jadwal (urutan dari server sudah Senin -> Minggu)
+            const semuaJadwal = Array.from(
+                jadwalSelect.querySelectorAll('option[data-poli]')
+            ).map(o => o.cloneNode(true));
 
-    poliSelect.addEventListener("change", function(){
-        let poliId = this.value
-        jadwalOptions.forEach(option => {
-            if(option.value === ""){
-                option.style.display = "block"
-                return
+            const oldJadwal = @json(old('id_jadwal'));
+
+            function tampilkanJadwal(poliId, pilih) {
+                jadwalSelect.innerHTML = "";
+
+                if (!poliId) {
+                    jadwalSelect.add(new Option("-- Pilih poli terlebih dahulu --", ""));
+                    return;
+                }
+
+                const cocok = semuaJadwal.filter(o => o.dataset.poli === String(poliId));
+
+                if (cocok.length === 0) {
+                    jadwalSelect.add(new Option("Tidak ada jadwal untuk poli ini", ""));
+                    return;
+                }
+
+                jadwalSelect.add(new Option("-- Pilih Jadwal --", ""));
+                cocok.forEach(o => jadwalSelect.appendChild(o.cloneNode(true)));
+                jadwalSelect.value = pilih ? String(pilih) : "";
             }
-            if(option.dataset.poli === poliId){
-                option.style.display = "block"
-            }else{
-                option.style.display = "none"
-            }
-        })
-        jadwalSelect.value = ""
-    })
-        })
+
+            poliSelect.addEventListener("change", function () {
+                tampilkanJadwal(this.value, "");
+            });
+
+            // Saat halaman dimuat ulang setelah error, pulihkan pilihan sebelumnya
+            tampilkanJadwal(poliSelect.value, oldJadwal);
+        });
     </script>
     @endpush
 </x-layouts.app>

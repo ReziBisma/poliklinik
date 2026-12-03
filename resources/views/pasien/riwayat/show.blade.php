@@ -38,7 +38,8 @@
                     <div class="flex gap-2">
                         <span class="w-36 text-slate-500 font-medium">Jadwal</span>
                         <span class="text-slate-800">
-                            {{ $daftar->jadwalPeriksa->hari }},
+                            {{ $daftar->jadwalPeriksa->hari }}, 
+                            {{ optional($daftar->tanggal_jadwal)->format('d/m/Y') }},
                             {{ substr($daftar->jadwalPeriksa->jam_mulai, 0, 5) }} -
                             {{ substr($daftar->jadwalPeriksa->jam_selesai, 0, 5) }}
                         </span>
