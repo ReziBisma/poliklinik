@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\DaftarPoli;
 use App\Models\JadwalPeriksa;
 use App\Models\Poli;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -46,28 +47,59 @@ class PoliController extends Controller
         ]);
 
         $pasienId = Auth::id();
-        $jadwal   = JadwalPeriksa::with('dokter')->findOrFail($request->id_jadwal);
 
         // Jadwal yang dipilih harus milik poli yang dipilih
-        if ((int) optional($jadwal->dokter)->id_poli !== (int) $request->id_poli) {
+        $jadwalCek = JadwalPeriksa::with('dokter')->findOrFail($request->id_jadwal);
+        if ((int) optional($jadwalCek->dokter)->id_poli !== (int) $request->id_poli) {
             return back()
                 ->withInput()
                 ->withErrors(['id_jadwal' => 'Jadwal yang dipilih tidak sesuai dengan poli.']);
         }
 
-        // Tanggal nyata jadwal ini (hari cocok, terdekat dari hari ini)
-        $tanggal = $jadwal->tanggalBerikutnya();
+        $hasil = DB::transaction(function () use ($request, $pasienId) {
 
-        // Cek pendaftaran ganda: tanggal jadwal sama + jam bertabrakan
-        $sudahDaftar = DaftarPoli::where('id_pasien', $pasienId)
-            ->whereDate('tanggal_jadwal', $tanggal)
-            ->whereHas('jadwalPeriksa', function ($q) use ($jadwal) {
-                $q->where('jam_mulai', '<', $jadwal->jam_selesai)
-                  ->where('jam_selesai', '>', $jadwal->jam_mulai);
-            })
-            ->exists();
+            // 1. Kunci baris pasien: pendaftaran oleh pasien yang sama diproses satu per satu
+            //    (mencegah klik ganda / dua tab yang mendaftar bersamaan)
+            User::whereKey($pasienId)->lockForUpdate()->first();
 
-        if ($sudahDaftar) {
+            // 2. Kunci baris jadwal: pendaftaran ke jadwal yang sama diproses satu per satu
+            //    (mencegah dua pasien mendapat nomor antrian yang sama)
+            $jadwal  = JadwalPeriksa::whereKey($request->id_jadwal)->lockForUpdate()->firstOrFail();
+            $tanggal = $jadwal->tanggalBerikutnya();
+
+            // Cek pendaftaran ganda: tanggal jadwal sama + jam bertabrakan
+            $sudahDaftar = DaftarPoli::where('id_pasien', $pasienId)
+                ->whereDate('tanggal_jadwal', $tanggal)
+                ->whereHas('jadwalPeriksa', function ($q) use ($jadwal) {
+                    $q->where('jam_mulai', '<', $jadwal->jam_selesai)
+                      ->where('jam_selesai', '>', $jadwal->jam_mulai);
+                })
+                ->exists();
+
+            if ($sudahDaftar) {
+                return ['status' => 'duplikat', 'jadwal' => $jadwal, 'tanggal' => $tanggal];
+            }
+
+            // Nomor antrian berikutnya (dibaca saat baris jadwal terkunci, jadi aman)
+            $terakhir = DaftarPoli::where('id_jadwal', $jadwal->id)
+                ->whereDate('tanggal_jadwal', $tanggal)
+                ->max('no_antrian');
+
+            DaftarPoli::create([
+                'id_pasien'      => $pasienId,
+                'id_jadwal'      => $jadwal->id,
+                'tanggal_jadwal' => $tanggal->toDateString(),
+                'keluhan'        => $request->keluhan,
+                'no_antrian'     => ($terakhir ?? 0) + 1,
+            ]);
+
+            return ['status' => 'ok', 'jadwal' => $jadwal, 'tanggal' => $tanggal];
+        });
+
+        $jadwal  = $hasil['jadwal'];
+        $tanggal = $hasil['tanggal'];
+
+        if ($hasil['status'] === 'duplikat') {
             return back()
                 ->withInput()
                 ->with('warning', 'Anda sudah mendaftar pada jadwal hari '
@@ -76,21 +108,6 @@ class PoliController extends Controller
                     . ' - ' . substr($jadwal->jam_selesai, 0, 5)
                     . '. Silakan pilih jadwal lain.');
         }
-
-        DB::transaction(function () use ($request, $pasienId, $tanggal) {
-            // Nomor antrian dihitung per jadwal per tanggal jadwal
-            $jumlah = DaftarPoli::where('id_jadwal', $request->id_jadwal)
-                ->whereDate('tanggal_jadwal', $tanggal)
-                ->count();
-
-            DaftarPoli::create([
-                'id_pasien'      => $pasienId,
-                'id_jadwal'      => $request->id_jadwal,
-                'tanggal_jadwal' => $tanggal->toDateString(),
-                'keluhan'        => $request->keluhan,
-                'no_antrian'     => $jumlah + 1,
-            ]);
-        });
 
         return redirect()
             ->route('pasien.daftar')

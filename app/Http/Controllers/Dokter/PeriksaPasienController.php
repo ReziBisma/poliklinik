@@ -9,9 +9,13 @@ use App\Models\Obat;
 use App\Models\Periksa;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 class PeriksaPasienController extends Controller
 {
+    private const BIAYA_JASA = 150000;
+
     public function index()
     {
         $dokterId = Auth::id();
@@ -28,34 +32,93 @@ class PeriksaPasienController extends Controller
 
     public function create($id)
     {
-        $obats = Obat::all();
+        // Hanya boleh membuka pendaftaran milik dokter yang login
+        DaftarPoli::whereHas('jadwalPeriksa', function ($q) {
+            $q->where('id_dokter', Auth::id());
+        })->findOrFail($id);
+
+        $obats = Obat::orderBy('nama_obat')->get();
+
         return view('dokter.periksa-pasien.create', compact('obats', 'id'));
     }
 
     public function store(Request $request)
     {
         $request->validate([
-            'obat_json' => 'required',
-            'catatan' => 'nullable|string',
-            'biaya_periksa' => 'required|integer',
+            'id_daftar_poli' => 'required|exists:daftar_poli,id',
+            'obat_json'      => 'required',
+            'catatan'        => 'nullable|string',
+        ], [
+            'obat_json.required' => 'Pilih minimal satu obat.',
         ]);
 
-        $obatIds = json_decode($request->obat_json, true);
+        $decoded = json_decode($request->obat_json, true);
+        $obatIds = is_array($decoded)
+            ? array_values(array_unique(array_map('intval', $decoded)))
+            : [];
 
-        $periksa = Periksa::create([
-            'id_daftar_poli' => $request->id_daftar_poli,
-            'tgl_periksa' => now(),
-            'catatan' => $request->catatan,
-            'biaya_periksa' => $request->biaya_periksa + 150000,
-        ]);
+        if (empty($obatIds)) {
+            return back()->withInput()->with('error', 'Pilih minimal satu obat.');
+        }
 
-        if (is_array($obatIds)) {
-            foreach ($obatIds as $idObat) {
-                DetailPeriksa::create([
-                    'id_periksa' => $periksa->id,
-                    'id_obat' => $idObat,
+        try {
+            DB::transaction(function () use ($request, $obatIds) {
+
+                // 1. Kunci baris pendaftaran: mencegah pemeriksaan ganda untuk pendaftaran yang sama
+                $daftar = DaftarPoli::with('jadwalPeriksa')
+                    ->whereKey($request->id_daftar_poli)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if ((int) $daftar->jadwalPeriksa->id_dokter !== (int) Auth::id()) {
+                    throw new RuntimeException('Pendaftaran ini bukan milik pasien Anda.');
+                }
+
+                if (Periksa::where('id_daftar_poli', $daftar->id)->exists()) {
+                    throw new RuntimeException('Pasien ini sudah diperiksa.');
+                }
+
+                // 2. Kunci baris obat. Diurutkan berdasarkan id supaya urutan penguncian
+                //    selalu sama di semua transaksi (mencegah deadlock).
+                $obats = Obat::whereIn('id', $obatIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($obats->count() !== count($obatIds)) {
+                    throw new RuntimeException('Ada obat yang tidak ditemukan.');
+                }
+
+                // 3. Periksa stok SETELAH baris terkunci (data pasti terbaru)
+                foreach ($obats as $obat) {
+                    if ($obat->stok < 1) {
+                        throw new RuntimeException(
+                            "Stok obat {$obat->nama_obat} habis. Pilih obat lain atau hapus dari resep."
+                        );
+                    }
+                }
+
+                // 4. Simpan pemeriksaan dengan biaya dihitung ulang dari database
+                $periksa = Periksa::create([
+                    'id_daftar_poli' => $daftar->id,
+                    'tgl_periksa'    => now(),
+                    'catatan'        => $request->catatan,
+                    'biaya_periksa'  => self::BIAYA_JASA + $obats->sum('harga'),
                 ]);
-            }
+
+                // 5. Simpan resep dan kurangi stok
+                foreach ($obats as $obat) {
+                    DetailPeriksa::create([
+                        'id_periksa' => $periksa->id,
+                        'id_obat'    => $obat->id,
+                    ]);
+
+                    $obat->decrement('stok');
+                }
+            });
+        } catch (RuntimeException $e) {
+            // Transaksi otomatis dibatalkan (rollback): tidak ada data setengah jadi
+            return back()->withInput()->with('error', $e->getMessage());
         }
 
         return redirect()

@@ -1,4 +1,3 @@
-
 <x-layouts.app title="Periksa Pasien">
 
     {{-- Header --}}
@@ -12,6 +11,17 @@
             Periksa Pasien
         </h2>
     </div>
+
+    {{-- Error validasi --}}
+    @if ($errors->any())
+    <div class="alert alert-error mb-4 rounded-xl shadow-sm">
+        <ul class="list-disc pl-5">
+            @foreach ($errors->all() as $error)
+            <li>{{ $error }}</li>
+            @endforeach
+        </ul>
+    </div>
+    @endif
 
     {{-- Card --}}
     <div class="card bg-base-100 shadow-sm rounded-2xl border border-slate-200">
@@ -31,8 +41,10 @@
                         @foreach ($obats as $obat)
                             <option value="{{ $obat->id }}"
                                 data-nama="{{ $obat->nama_obat }}"
-                                data-harga="{{ $obat->harga }}">
-                                {{ $obat->nama_obat }} - Rp{{ number_format($obat->harga) }}
+                                data-harga="{{ $obat->harga }}"
+                                @disabled($obat->stok < 1)>
+                                {{ $obat->nama_obat }} - Rp{{ number_format($obat->harga, 0, ',', '.') }}
+                                (Stok: {{ $obat->stok }})
                             </option>
                         @endforeach
                     </select>
@@ -46,18 +58,20 @@
 
                     <ul id="obat-terpilih" class="flex flex-col gap-2 mb-2 min-h-[48px]"></ul>
 
-                    <input type="hidden" name="biaya_periksa" id="biaya_periksa" value="0">
                     <input type="hidden" name="obat_json" id="obat_json">
                 </div>
 
-                {{-- Total Harga --}}
+                {{-- Total Harga Obat --}}
                 <div class="form-control mb-5">
                     <label class="label pb-1">
-                        <span class="text-sm font-semibold text-gray-700">Total Harga</span>
+                        <span class="text-sm font-semibold text-gray-700">Total Harga Obat</span>
                     </label>
                     <div class="input input-bordered w-full rounded-lg flex items-center bg-slate-50 text-slate-700 font-bold" id="total-harga">
                         Rp 0
                     </div>
+                    <span class="text-xs text-slate-400 mt-1">
+                        Biaya jasa dokter Rp 150.000 ditambahkan otomatis saat disimpan.
+                    </span>
                 </div>
 
                 {{-- Catatan --}}
@@ -87,14 +101,30 @@
         </div>
     </div>
 
+    @php
+        $obatLama = json_decode(old('obat_json', '[]'), true);
+        $obatLama = is_array($obatLama) ? $obatLama : [];
+    @endphp
+
     <script>
         const selectObat = document.getElementById('select-obat');
         const listObat = document.getElementById('obat-terpilih');
-        const inputBiaya = document.getElementById('biaya_periksa');
         const inputObatJson = document.getElementById('obat_json');
         const totalHargaEl = document.getElementById('total-harga');
 
         let daftarObat = [];
+
+        // Pulihkan obat yang sudah dipilih jika halaman dimuat ulang setelah error
+        @json($obatLama).forEach(id => {
+            const opt = selectObat.querySelector(`option[value="${id}"]`);
+            if (opt && !opt.disabled && !daftarObat.some(o => o.id == id)) {
+                daftarObat.push({
+                    id: String(id),
+                    nama: opt.dataset.nama,
+                    harga: parseInt(opt.dataset.harga || 0)
+                });
+            }
+        });
 
         selectObat.addEventListener('change', () => {
             const selectedOption = selectObat.options[selectObat.selectedIndex];
@@ -119,7 +149,7 @@
                 const item = document.createElement('li');
                 item.className = 'flex items-center justify-between px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700';
                 item.innerHTML = `
-                    <span>${obat.nama} — <span class="font-semibold">Rp ${obat.harga.toLocaleString()}</span></span>
+                    <span>${obat.nama} — <span class="font-semibold">Rp ${obat.harga.toLocaleString('id-ID')}</span></span>
                     <button type="button"
                         onclick="hapusObat(${index})"
                         class="btn btn-sm bg-red-500 hover:bg-red-600 text-white border-none rounded-lg px-3">
@@ -129,15 +159,16 @@
                 listObat.appendChild(item);
             });
 
-            inputBiaya.value = total;
-            totalHargaEl.textContent = `Rp ${total.toLocaleString()}`;
-            inputObatJson.value = JSON.stringify(daftarObat.map(o => o.id));
+            totalHargaEl.textContent = `Rp ${total.toLocaleString('id-ID')}`;
+            inputObatJson.value = daftarObat.length ? JSON.stringify(daftarObat.map(o => o.id)) : '';
         }
 
         function hapusObat(index) {
             daftarObat.splice(index, 1);
             renderObat();
         }
+
+        renderObat();
     </script>
 
 </x-layouts.app>
